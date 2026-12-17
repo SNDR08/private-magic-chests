@@ -1,36 +1,57 @@
-"""Reproduce the Windows client subset using a verified Kiln release and the compiled mod."""
-import hashlib,sys,zipfile,json,pathlib
+"""Bundle the same three files for the dedicated server and client. No signing key required."""
 from pathlib import Path
-src,mod,out=map(Path,sys.argv[1:4])
-assert hashlib.sha256(src.read_bytes()).hexdigest()=="ebec6ae397182ed4d6d22845c4d90318a70776228009bf63851e11043b49cf75"
-out.mkdir(exist_ok=True,parents=True)
-index=[]
-def add(name,b):
-    if '..' in name or name.startswith('/') or ':' in name or '\\' in name:raise ValueError(name)
-    z.writestr(name,b)
-    index.append(hashlib.sha256(b).hexdigest()+" "+name)
-with zipfile.ZipFile(src) as orig,zipfile.ZipFile(out/"client.bin",'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
-    m=json.loads(orig.read("kiln-runtime.json"))
-    for entry in m['files']:
-        name=entry['path']
-        if entry['component'] not in ['core','sigdb-client'] or name.startswith(('kiln/plugins/','kiln/mods/','kiln/tools/')):continue
-        assert 'enshwick' not in name.lower()
-        b=orig.read(name)
-        assert hashlib.sha256(b).hexdigest()==entry['sha256']
-        add(name,b)
-    for name in ['Ashborne.dll','kiln.mod.json','mod-icon.png']:add('kiln/mods/ashborne/'+name,(mod/name).read_bytes())
-(out/"files.sha256").write_text("\n".join(index)+"\n",encoding="ascii")
-print(len(index),"verified members", (out/"client.bin").stat().st_size,"bytes")
-legacy=Path(__file__).resolve().parents[1]/"legacy"
-before=(legacy/"files.sha256").read_text(encoding="ascii").splitlines()
-assert before[:-2]==index[:-3] and len(before)==727
-first=(legacy/"H3-files.sha256").read_text(encoding="ascii").splitlines()
-assert first[:-3]==index[:-3] and len(first)==728
-with zipfile.ZipFile(out/"previous.bin","w",compression=8) as v4:
-    for row in first[-3:]:
-        data=(legacy/("H3-"+Path(row[65:]).name)).read_bytes()
-        assert hashlib.sha256(data).hexdigest()==row[:64]
-        v4.writestr(row[65:],data)
-with zipfile.ZipFile(out/"update.bin","w",compression=8) as small:
-    for row in index[-3:]:
-        small.writestr(row[65:],(mod/Path(row[65:]).name).read_bytes())
+import hashlib, io, json, zipfile, sys
+
+kiln, previous, out = map(Path, sys.argv[1:])
+sha = lambda b: hashlib.sha256(b).hexdigest()
+def require(value):
+    if not value:
+        raise ValueError('Package verification failed')
+def archive(files):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        for path, data in files.items():
+            z.writestr(zipfile.ZipInfo(path), data, zipfile.ZIP_DEFLATED)
+    return buf.getvalue()
+def rows(files, sep=' '):
+    return ''.join(sha(b)+sep+k+'\n' for k,b in files.items()).encode()
+
+require(sha(kiln.read_bytes()) == 'ebec6ae397182ed4d6d22845c4d90318a70776228009bf63851e11043b49cf75')
+require(sha(previous.read_bytes()) == '0eb2216d4f22bbb031cc7337de9e6039a9713ab2e3009caf09939f22fd6d5194')
+base = 'kiln/mods/ashborne/'
+mod = {base+n:(out/'mod'/n).read_bytes() for n in ('Ashborne.dll','kiln.mod.json','mod-icon.png')}
+require(json.loads(mod[base+'kiln.mod.json'])['version']=='0.5.0-alpha.1')
+with zipfile.ZipFile(kiln) as z:
+    core = {i['path']:z.read(i['path']) for i in json.loads(z.read('kiln-runtime.json'))['files']
+            if i['component'] in ('core','sigdb-client') and not i['path'].startswith(('kiln/plugins/','kiln/mods/','kiln/tools/'))}
+require(rows(core)==(out/'runtime').read_bytes())
+with zipfile.ZipFile(previous) as z:
+    with zipfile.ZipFile(io.BytesIO(z.read('Server.zip'))) as inner:
+        server = {n:inner.read(n) for n in inner.namelist()}
+    old = {n:server[n] for n in mod}
+    require(rows(dict(sorted(server.items())), '  ')==z.read('Files.sha256'))
+    script = z.read('install-amp.py').decode()
+    guide = z.read('START-HIER.txt').decode()
+
+helper = (out/'PMC-Update.exe').read_bytes()
+update = {'PMC-Update.exe':helper, **mod}
+(out/'R4-files.sha256').write_bytes(rows(core)+rows(old))
+(out/'previous.bin').write_bytes(archive(old))
+(out/'update.bin').write_bytes(archive(update))
+(out/'client.bin').write_bytes(archive({**core,**update}))
+(out/'files.sha256').write_bytes(rows(core)+rows(update))
+payload = archive(mod)
+(out/'PMC-R5-Mod.zip').write_bytes(payload)
+(out/'signing-input.txt').write_text('PMC-Mod-v1\n'+sha(helper)+'\n'+sha(payload)+'\n',encoding='ascii')
+manifest = rows(dict(sorted({**server, **mod}.items())), '  ')
+script = script.replace('R4','R5').replace('R3','R4').replace('R5 is getest met','R5 vereist')
+for path,data in old.items():
+    line = next(row for row in Path('legacy/H3-files.sha256').read_text().splitlines() if row.endswith(' '+path))
+    script = script.replace(line[:64],sha(data))
+script = script.replace('316d07167376f9249a7871eb0a5bd6349178091da7ac42e4fd1cba3dc05072b8',sha(manifest))
+require(all(sha(b) in script for b in old.values()) and sha(manifest) in script)
+require(old[base+'mod-icon.png']==mod[base+'mod-icon.png'])
+guide = 'R5 TESTVERSIE · Gebruik een kopie. Stap handmatig over vanaf R4.\n\n'+guide.replace('R4','R5').replace(' r4',' r5')
+(out/'Private-Magic-Chests-R5-Server.zip').write_bytes(archive({
+    'START-HIER.txt': guide.encode(), 'install-amp.py':script.encode(), 'Files.sha256':manifest,
+    'Mod-only.zip':payload, 'Server.zip':archive({**server,**mod})}))

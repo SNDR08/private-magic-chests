@@ -10,8 +10,8 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
 [assembly:AssemblyTitle("Private Magic Chests (No More Communism)")]
-[assembly:AssemblyVersion("0.4.0.5")]
-[assembly:AssemblyInformationalVersion("0.4.0-alpha.1+private-magic-chests.4")]
+[assembly:AssemblyVersion("0.5.0.1")]
+[assembly:AssemblyInformationalVersion("0.5.0-alpha.1+private-magic-chests.5")]
 static class Install {
  const string Receipt=".ashborne-v4.sha256", Previous=".ashborne-v3.txt";
  const string Mod="ashborne.magic-chest-permissions";
@@ -113,7 +113,7 @@ static class Install {
  public static string Evidence(string state,string log,int pid){
   if(!Regex.IsMatch(state,"\\\"pid\\\"\\s*:\\s*"+pid+"\\s*[,}]")||!Regex.IsMatch(state,"\\\"side\\\"\\s*:\\s*\\\"client\\\""))
     return "Kiln has not yet been detected in the current game session.";
-  if(!Regex.IsMatch(log,@"(?im)^\s*\d+\.\s+ashborne 0\.4\.0-alpha\.1 \[loaded\] faults 0\b"))
+  if(!Regex.IsMatch(log,@"(?im)^\s*\d+\.\s+ashborne 0\.5\.0-alpha\.1 \[loaded\] faults 0\b"))
     return "Kiln is running. Private Magic Chests has not reported a clean start yet.";
   return "Kiln and Private Magic Chests are loaded locally. Open Chest Access in the world to check the connection.";
  }
@@ -173,10 +173,10 @@ static class Install {
   progress(3,"Checking your game…");
   if(!remove && Hash(At(root,"enshrouded.exe"))!=Current)
     throw new IOException("This release requires Steam build 27410447. Your game file differs. No files have been changed.");
-  string receipt=At(root,Receipt), modern=Index("checksums"), legacy=Index("original"), first=Index("revision1"),second=Index("revision2"),third=Index("revision3");
+  string receipt=At(root,Receipt), modern=Index("checksums"), legacy=Index("original"), first=Index("revision1"),second=Index("revision2"),third=Index("revision3"),fourth=Index("revision4");
   bool owned=File.Exists(receipt);
   string installed=owned?File.ReadAllText(receipt):"";
-  if(owned && installed!=modern && installed!=legacy && installed!=first && installed!=second && installed!=third)
+  if(owned && installed!=modern && installed!=legacy && installed!=first && installed!=second && installed!=third && installed!=fourth)
     throw new IOException("Unknown installation record. No files have been changed.");
   if(!owned && (Small||remove||check))
     throw new IOException("The original Windows installation was not found here. Check the folder or use Private Magic Chests Setup.");
@@ -189,13 +189,13 @@ static class Install {
     throw new IOException("A separate Kiln installation was found. Use the standalone mod files for Kiln 33.8.");
   if(!remove && Directory.Exists(At(root,"kiln/plugins")) && Directory.EnumerateFiles(At(root,"kiln/plugins"),"*.dll").Any())
     throw new IOException("Separate Kiln plug-ins detected. Use a clean game folder or the standalone mod files.");
-  string target=restore?third:modern;
+  string target=restore?fourth:modern;
   var before=ListFiles(installed);
   var after=ListFiles(target);
   var delta=new List<string>();
   var drop=new List<string>();
   var paths=before.Keys.Union(after.Keys,StringComparer.OrdinalIgnoreCase).ToList();
-  if(Small)paths=paths.Where(p=>p.StartsWith(ModFolder,StringComparison.Ordinal)).ToList();
+  if(Small)paths=paths.Where(p=>p=="PMC-Update.exe" || p.StartsWith(ModFolder,StringComparison.Ordinal)).ToList();
   if(Small){
    foreach(string loader in new[]{"dinput8.dll","kiln/kiln-core.dll","kiln/host/Kiln.Ui.dll"}){
     string file=At(root,loader);
@@ -269,7 +269,7 @@ static class Install {
     if(++k%30==0)progress(83+k*16/add.Count,"Installing files…");
    }
    if(!remove && (File.ReadAllText(receipt)!=target||!File.Exists(At(root,"dinput8.dll"))||
-       after.Any(row=>row.Key.StartsWith(ModFolder,StringComparison.Ordinal) && Hash(At(root,row.Key))!=row.Value)))
+       after.Any(row=>(row.Key=="PMC-Update.exe" || row.Key.StartsWith(ModFolder,StringComparison.Ordinal)) && Hash(At(root,row.Key))!=row.Value)))
       throw new IOException("Final verification failed.");
    Prune(root,moved);
    if(remove)return "Mod and loader removed. Your saves and logs are untouched.";

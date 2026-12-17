@@ -59,7 +59,7 @@ sealed class Setup:Form{
   menu.Items.Add("Verify files",null,(s,e)=>Run("verify"));
   menu.Items.Add("Details",null,(s,e)=>Info());
   menu.Items.Add(new ToolStripSeparator());
-  menu.Items.Add(Install.Small?"Restore Hearthward R3…":"Uninstall…",null,(s,e)=>Run(Install.Small?"restore":"uninstall"));
+  menu.Items.Add(Install.Small?"Restore Private Magic Chests R4…":"Uninstall…",null,(s,e)=>Run(Install.Small?"restore":"uninstall"));
   FormClosing+=(s,e)=>{if(busy && e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
   SetFolder(Install.Detect());
   ResumeLayout(false);
@@ -94,7 +94,7 @@ sealed class Setup:Form{
   }
  }
  void Info(){
-  MessageBox.Show(this,Design.Name+"  ·  R4\nWindows x64  ·  Steam build 27410447\n"+(Install.Small?"Uses the Kiln runtime already installed.":"Includes Kiln 0.2.0-dev.33.8.")+
+  MessageBox.Show(this,Design.Name+"  ·  R5\nWindows x64  ·  Steam build 27410447\n"+(Install.Small?"Uses the Kiln runtime already installed.":"Includes Kiln 0.2.0-dev.33.8.")+
    "\n\n"+(root==""?"Game folder not selected.":root)+"\n\nPress F8 near a Magic Chest or Quick Stack Station. Press Esc to close.\n\n"+(messageDetail==""?message:messageDetail),"Details",MessageBoxButtons.OK,MessageBoxIcon.Information);
  }
  void Error(string why){
@@ -106,7 +106,7 @@ sealed class Setup:Form{
   if(busy)return;
   if(root==""){Pick();return;}
   if(mode=="uninstall" && MessageBox.Show(this,"Remove Private Magic Chests and the Kiln files installed with it? Your saves and logs will stay in place.","Uninstall",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-  if(mode=="restore" && MessageBox.Show(this,"Replace this mod with Hearthward R3? Your server settings stay in place.","Restore previous release",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+  if(mode=="restore" && MessageBox.Show(this,"Replace this mod with Private Magic Chests R4? Your server settings stay in place.","Restore previous release",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
   busy=true;messageDetail="";play.Enabled=more.Enabled=change.Enabled=false;
   play.Text=mode=="verify"?"Verifying…":mode=="uninstall"?"Removing…":mode=="restore"?"Restoring…":play.Text=="Play"?"Checking…":play.Text=="Update & Play"?"Updating…":"Installing…";
   Status("Checking your game…",Design.Soft,0);
