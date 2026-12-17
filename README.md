@@ -5,22 +5,27 @@
 <p align="center"><strong>Share a Flame Altar. Keep your own stash.</strong><br>
 Choose who can open each Magic Chest, craft with its materials or add to its stacks in Enshrouded.</p>
 
-<p align="center"><a href="https://github.com/SNDR08/private-magic-chests/releases/tag/r4"><b>R4 · Multiplayer alpha</b></a> &nbsp; · &nbsp; <a href="docs/PLAYERS.md">Player guide</a> &nbsp; · &nbsp; <a href="docs/SERVER.md">Server guide</a> &nbsp; · &nbsp; <a href="REVIEW.md">Review the code</a></p>
+<p align="center"><b>R5 · Automatic updates · Development preview</b><br>
+<a href="updater/README.md">Updater and build guide</a> · <a href="server/install-amp.py">AMP script</a> · <a href="tests/UpdateTests.cs">Update tests</a> · <a href="SHA256SUMS">Preview checksums</a></p>
+
+> [!WARNING]
+> This branch is for review and isolated testing. The [public R4 downloads](https://github.com/SNDR08/private-magic-chests/releases/tag/r4) are unchanged. [R4 source and guides](https://github.com/SNDR08/private-magic-chests/tree/7d28e16ecc1f6dbb0f95e94783f451e8452ba653) remain available at the original commit.
 
 ## Downloads
 
-Use **R4 on the dedicated server and every player's PC**. Choose one package per installation.
+Use the R5 preview packages supplied by the maintainer on a **copy** of your server. GitHub’s Code ZIP contains source files only. R5 targets Steam client **27410447**, dedicated server **27410843** and Kiln **0.2.0-dev.33.8**.
 
-| Download | Who needs it? |
+| Package | Use |
 | --- | --- |
-| [**Windows setup** · 91.4 MiB](https://github.com/SNDR08/private-magic-chests/releases/download/r4/Private-Magic-Chests-R4-Setup.zip) | New players on Steam for Windows x64. Includes Kiln. |
-| [**Client update** · 407 KiB](https://github.com/SNDR08/private-magic-chests/releases/download/r4/Private-Magic-Chests-R4-Update.zip) | Players who used the Ashborne V4 or Hearthward R1–R3 installer. |
-| [**Dedicated server** · 91.2 MiB](https://github.com/SNDR08/private-magic-chests/releases/download/r4/Private-Magic-Chests-R4-Server.zip) | Server admins using Windows or AMP with Wine. Includes a mod-only option. |
+| R5 Update | One-time manual upgrade from managed R4. Close the game first. The updater also offers a return to R4. |
+| R5 Setup | First install for Windows x64. Includes Kiln and the update helper. |
+| R5 Server | Manual host upgrade. Follow START-HIER.txt and keep a full backup. |
 
-**Already running other mods?** [Check your loader first](docs/PLAYERS.md#existing-mods). The installers are unsigned. [Verify the downloads](REVIEW.md#verify-a-download) before running them. GitHub’s **Code → Download ZIP** gives you the repository files. Use the links above to install.
+## Update & Restart
 
-> [!IMPORTANT]
-> R4 targets Steam client **27410447**, dedicated server **27410843** and [Kiln 0.2.0-dev.33.8](https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.33.8). Back up your world and [test with two players](docs/SERVER.md#two-player-check) before trusting it with valuable items. Live multiplayer validation is still pending.
+On joining a server that requires a newer compatible release, the client can offer **Update & Restart** or **Later**. Only approved signed mod files for that server version are eligible. No automatic server changes. Read the [update and recovery guide](updater/README.md) before testing.
+
+R5 on both sides should show no prompt. The GitHub download and game restart still need a real test with a later compatible release. Windows programs are unsigned. This preview preserves R4 chest policies and save keys.
 
 ## Chest Access
 
@@ -38,14 +43,10 @@ Stand within **4 m** of a Magic Chest in your base and press **F8**. Check the n
 
 Claim several chests and set permissions separately. A **public station** fills public Magic Chests only. A **private station** fills its owner's private Magic Chests only, even when guests have access. [See station ranges and Auto Stack](docs/PLAYERS.md#quick-stack-stations).
 
-## For server admins and reviewers
+## Review
 
-[Mod source](src) · [AMP installer](server/install-amp.py) · [Windows setup source](setup) · [Policy tests](tests) · [Checksums](SHA256SUMS) · [Build and review notes](REVIEW.md)
+[Shared mod source](src) · [Windows setup](setup) · [Update helper](updater) · [AMP installer](server/install-amp.py) · [Tests](tests)
 
-R4 introduces the current name and Windows setup design. It retains Hearthward R3's game rules, saved permissions and internal mod ID `ashborne`. The original [R4 release](https://github.com/SNDR08/private-magic-chests/releases/tag/r4) predates the source upload. Use **main** to inspect the code.
+The inherited [R4 review](REVIEW.md) and [player and server guides](docs) describe the R4 baseline. Use the [R5 guide](updater/README.md) for updated behavior. Keep saves, backups and complete logs private when reporting issues.
 
-## Feedback
-
-[Report a bug](https://github.com/SNDR08/private-magic-chests/issues/new) with your game builds, Kiln version, other mods, steps to reproduce and what happened. Remove player IDs, server addresses and secrets. Keep saves, backups and full server logs private.
-
-An independent community mod for Enshrouded, built with [Kiln](https://github.com/frostdev-ops/kiln). Kiln and its dependencies retain their own licenses and notices.
+An independent community mod for Enshrouded, built with [Kiln](https://github.com/frostdev-ops/kiln).

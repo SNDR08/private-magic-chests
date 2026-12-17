@@ -14,3 +14,9 @@ savegame/
 kiln/
 GenericModule.kvp
 enshrouded_server.json
+
+# Signing material stays outside the checkout.
+*.pem
+*.key
+*.pfx
+*.p12
