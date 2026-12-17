@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private Magic Chests R4. Offline install for an existing Linux AMP instance."""
+"""Private Magic Chests R5. Offline install for an existing Linux AMP instance."""
 import argparse, hashlib, json, os, re, shutil, sys, tempfile, time, zipfile
 from pathlib import Path
 from contextlib import ExitStack
@@ -7,10 +7,10 @@ from uuid import uuid4
 
 HERE = Path(__file__).resolve().parent
 SERVER = "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
-MANIFEST = "316d07167376f9249a7871eb0a5bd6349178091da7ac42e4fd1cba3dc05072b8"
+MANIFEST = "fc329fc56198d853d0ed68e56b654a5330c108a0c765b8e1b70860903b2e8be2"
 MOD = "kiln/mods/ashborne/"
-R3 = {MOD+"Ashborne.dll":"9d433afda859a31760cd2d17b3ee742c4fbed35bf149d767fade8e4cb103edf8",
-      MOD+"kiln.mod.json":"2f25f665b5c412550384827d57deac63521d1693a4738a86dfff391116928f1b",
+R4 = {MOD+"Ashborne.dll":"52eba1973e4b6bc2585383b25cb2f3730dbb48eeac8cadfcc6ff8684b0f58dec",
+      MOD+"kiln.mod.json":"06ec7bca0aae59d5e9c481d7499b64dd582962b686c9433a29e5ef02e8119b6a",
       MOD+"mod-icon.png":"6d5659816455d40c6a2ace2364f578760c410508295eadba0b81a087c9af3b2e"}
 
 def need(ok,message):
@@ -81,12 +81,12 @@ def prepare(game,want):
             need((game/name).is_file() and checksum(game/name)==h,
                  "Andere of onvolledige Kiln-installatie. Controleer "+name)
     moddir=game/MOD
-    if not moddir.exists(): return 'Kiln aanwezig',list(R3)
-    need({MOD+p.name for p in moddir.iterdir()}==set(R3),'Onverwachte bestanden in de modmap.')
-    found={f:checksum(game/f) for f in R3}
-    if all(found[f]==want[f] for f in found): return 'R4 aanwezig',[]
-    need(found==R3,"Onbekende modversie. Niets vervangen.")
-    return 'Update vanaf R3',[MOD+'Ashborne.dll',MOD+'kiln.mod.json']
+    if not moddir.exists(): return 'Kiln aanwezig',list(R4)
+    need({MOD+p.name for p in moddir.iterdir()}==set(R4),'Onverwachte bestanden in de modmap.')
+    found={f:checksum(game/f) for f in R4}
+    if all(found[f]==want[f] for f in found): return 'R5 aanwezig',[]
+    need(found==R4,"Onbekende modversie. Niets vervangen.")
+    return 'Update vanaf R4',[MOD+'Ashborne.dll',MOD+'kiln.mod.json']
 
 def backup(inst,game,config,save):
     dest=Path.home()/'PMC-backups'/inst.name/(time.strftime('%Y%m%d-%H%M%S')+'-'+uuid4().hex[:6])
@@ -123,7 +123,7 @@ def main():
     config=plain(inst/'GenericModule.kvp')
     settings=plain(game/'enshrouded_server.json')
     need(config.stat().st_uid==os.getuid() and game.stat().st_uid==os.getuid(),'Gebruik de eigenaar van deze AMP-instantie.')
-    need(checksum(plain(game/'enshrouded_server.exe'))==SERVER,'Andere serverbuild. R4 is getest met Steam-serverbuild 27410843.')
+    need(checksum(plain(game/'enshrouded_server.exe'))==SERVER,'Andere serverbuild. R5 vereist Steam-serverbuild 27410843.')
     savepath=json.loads(settings.read_text(encoding="utf-8-sig")).get('saveDirectory','./savegame')
     need(isinstance(savepath,str) and savepath.replace(chr(92),'/').rstrip('/') in ('savegame','./savegame'),
          'Aangepaste opslagmap. Maak handmatig een back-up en gebruik de handmatige route.')
@@ -141,7 +141,7 @@ def main():
         for name,h in want.items(): need(sha(archive.read(name))==h,'Pakketcontrole mislukt: '+name)
         print('Pakket gecontroleerd:',len(want),'bestanden.')
         if not delta and old==new:
-            print('R4 en de Wine-instelling zijn al aanwezig. Niets gewijzigd.')
+            print('R5 en de Wine-instelling zijn al aanwezig. Niets gewijzigd.')
             return
         if not args.install:
             print('Controle geslaagd. Niets gewijzigd. Stop de AMP-instantie voor installatie met --install.')
@@ -183,7 +183,7 @@ def main():
                 undo.callback(os.replace,saved,config)
             need(config.read_bytes()==new and all(checksum(game/k)==v for k,v in want.items()),'Eindcontrole mislukt.')
             undo.pop_all()
-    print('R4 is geïnstalleerd. Start de instantie en het spel via AMP. Controleer de logs volgens START-HIER.txt.')
+    print('R5 is geïnstalleerd. Start de instantie en het spel via AMP. Controleer de logs volgens START-HIER.txt.')
 
 if __name__=='__main__':
     try: main()
