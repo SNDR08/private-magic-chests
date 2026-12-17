@@ -1,0 +1,11 @@
+{
+  "id": "ashborne",
+  "name": "Hearthward",
+  "version": "0.4.0-alpha.1",
+  "apiVersion": "0.2.64",
+  "entryAssembly": "Ashborne.dll",
+  "side": "both",
+  "clients": "mod",
+  "icon": "mod-icon.png",
+  "description": "Set who can open each Magic Chest, craft from its contents or add to its stacks. Claim a Quick Stack Station to fill only your own private chests."
+}
