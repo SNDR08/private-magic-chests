@@ -1,0 +1,16 @@
+**/bin/
+**/obj/
+out/
+release/
+*.zip
+*.exe
+*.dll
+*.pdb
+*.log
+.vs/
+.vscode/
+.env
+savegame/
+kiln/
+GenericModule.kvp
+enshrouded_server.json
