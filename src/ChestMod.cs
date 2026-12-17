@@ -8,7 +8,7 @@ namespace Ashborne;
 public sealed partial class ChestMod : Mod
 {
     const string Key="access.v4";
-    const string Version="0.4.0-alpha.1";
+    const string Version="0.5.0-alpha.1";
     const double Range=4.0;
     static readonly HashSet<string> Magic=new(StringComparer.OrdinalIgnoreCase) {
         "prop_decoration_t1_storage_24_magic", "prop_decoration_t2_storage_32_magic",
@@ -57,12 +57,18 @@ public sealed partial class ChestMod : Mod
             Events.On<EntityLeaveLevelEvent>(e=>{
                 if(guards.ContainsKey(e.Entity) || links.Keys.Any(k=>k.Chest==e.Entity)) Forget(e.Entity);
             });
-        } else if(Ui.Available) SetupWindow();
-        Log.Info($"Private Magic Chests (No More Communism) r4 {Version} | {Mods.Side} | ashborne:main protocol 4 | F8={(!server && Ui.Available)}");
+        } else if(Ui.Available) { SetupWindow(); ListenForUpdates(); }
+        Log.Info($"Private Magic Chests (No More Communism) r5 {Version} | {Mods.Side} | ashborne:main protocol 4 | F8={(!server && Ui.Available)}");
     }
 
     public override void OnUnload()
     {
+        if (updateWindow != null) {
+            Network.Rejected -= OnRefusal;
+            Network.ServerReady -= OnWelcome;
+            updateWindow.Dispose();
+            updateWindow = null;
+        }
         closeKey?.Dispose();
         runs.Clear();armed.Clear();stationIds.Clear();
         foreach(var g in guards.Values) g.Dispose();

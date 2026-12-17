@@ -1,15 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>0.4.0-alpha.1</Version>
+    <Version>0.5.0-alpha.1</Version>
     <Product>Private Magic Chests (No More Communism)</Product>
     <Title>Private Magic Chests (No More Communism)</Title>
-    <InformationalVersion>0.4.0-alpha.1+private-magic-chests.4</InformationalVersion>
+    <InformationalVersion>0.5.0-alpha.1+private-magic-chests.5</InformationalVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <KilnApiRoot Condition="'$(KilnApiRoot)'==''">$(MSBuildProjectDirectory)/../../api</KilnApiRoot>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="UpdaterSHA256" Value="$(UpdaterSHA256)" />
     <Reference Include="$(KilnApiRoot)/lib/net10.0/Kiln.Api.dll" Private="false"/>
     <Reference Include="$(KilnApiRoot)/kiln/lib/Kiln.*.dll" Private="false"/>
     <None Update="kiln.mod.json" CopyToOutputDirectory="Always" />
