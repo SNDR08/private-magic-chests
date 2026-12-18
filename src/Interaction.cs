@@ -3,10 +3,11 @@ namespace Ashborne;
 public sealed partial class ChestMod {
     readonly Dictionary<EntityId,(EntityRef Obj,long Until)> focus=[];
     readonly Dictionary<EntityId,(EntityId Station,long Until)> lastUse=[];
-    bool skipDepositEvents;
+
     void OnInteract(InteractEvent e){
-        if(e.Canceled || Players.Find(e.Guest) is not {State:PlayerState.InGame} || e.DeniedByObject!=0 || e.DeniedByZone!=0)return;
+        if(e.Canceled || e.DeniedByObject!=0 || e.DeniedByZone!=0)return;
         try{
+            if(!Allowed(e.Host,e.Guest,Permit.Open)){e.Cancel();return;}
             if(IsMagic(e.Host)){
                 focus[e.Guest]=(EntityRef.Of(e.Host),Environment.TickCount64+10000);
                 return;
@@ -16,22 +17,7 @@ public sealed partial class ChestMod {
             e.Cancel();
             focus[e.Guest]=(EntityRef.Of(e.Host),Environment.TickCount64+10000);
             UseStationFor(e.Guest,e.Host,"interact");
-        }catch(Exception ex){Report(ex);}
-    }
-    // A station use can also arrive as the game's deposit event without an offered interaction.
-    void WatchDeposits(in TickInfo t){
-        if(skipDepositEvents || status!="" || Players.All.Count==0)return;
-        try{
-            GameEvents.Each("AreaDepositEvent",ev=>{
-                var actor=new EntityId(ev.Get<uint>("depositedByEntityId"));
-                var station=new EntityId(ev.Get<uint>("depositTriggerPropEntityId"));
-                if(!actor.IsNone && !station.IsNone && StationRadius(station)>0)
-                    UseStationFor(actor,station,"deposit");
-            });
-        }catch(Exception ex){
-            skipDepositEvents=true;
-            Log.Warn("R3 area event unavailable: "+ex.Message);
-        }
+        }catch(Exception ex){e.Cancel();Report(ex);}
     }
     void Notify(EntityId actor,string text){
         channel.SendTo(actor,new View(-3,"HW2 "+text));

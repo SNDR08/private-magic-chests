@@ -51,7 +51,7 @@ public sealed partial class ChestMod {
             }
             Tip(u,"Only your own private chests at this base can receive items.");
             if(station.Count==0)Note(u,"No private chests in range. Refresh later.",Gold);
-            else Note(u,active?"Leave 3.5 m, return within 2.5 m.":"Stack now if close and on return.",Soft);
+            else Note(u,active?"Leave 3.5 m, return within 2.5 m.":"Enable, walk 3.5 m away, then return within 2.5 m.",Soft);
         }else{
             if(v.Release)action=Buttons(u,false,GiveStation);
             Section(u,"Private storage");

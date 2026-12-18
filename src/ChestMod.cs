@@ -8,7 +8,7 @@ namespace Ashborne;
 public sealed partial class ChestMod : Mod
 {
     const string Key="access.v4";
-    const string Version="0.5.0-alpha.1";
+    const string Version="0.5.1-alpha.1";
     const double Range=4.0;
     static readonly HashSet<string> Magic=new(StringComparer.OrdinalIgnoreCase) {
         "prop_decoration_t1_storage_24_magic", "prop_decoration_t2_storage_32_magic",
@@ -42,23 +42,23 @@ public sealed partial class ChestMod : Mod
     public override void OnLoad()
     {
         server=Mods.Side==ModSide.Server;
-        channel=Network.Channel("ashborne:main","4",required:true,maxMessageBytes:16384)
+        channel=Network.Channel("ashborne:main","5.1",required:true,maxMessageBytes:16384)
             .RegisterJson<ActionRequest>((m,c)=>{if(server && m!=null) Handle(m,c);},NetDirection.ToServer)
             .RegisterJson<View>((v,c)=>{if(!server && v!=null) Receive(v);},NetDirection.ToClient);
         if(server) {
             Context.Tick.Pre += Tick;
             Events.On<InteractEvent>(OnInteract);
-            Context.Tick.Post += WatchDeposits;
+            RegisterSafety();
             Events.On<PlayerLeftEvent>(e=>Leave(e.Player.Entity));
             Events.On<PlayerClientActionEvent>(Transfer);
-            Events.On<ContainerActionEvent>(e=>{
-                if(e.Action==ContainerActionKind.Upgrade && guards.ContainsKey(e.Container)) e.Cancel();
-            });
             Events.On<EntityLeaveLevelEvent>(e=>{
-                if(guards.ContainsKey(e.Entity) || links.Keys.Any(k=>k.Chest==e.Entity)) Forget(e.Entity);
+                if(quarantined.Contains(e.Entity)||guards.ContainsKey(e.Entity) || links.Keys.Any(k=>k.Chest==e.Entity)){
+                    covered=false;
+                    Forget(e.Entity);
+                }
             });
         } else if(Ui.Available) { SetupWindow(); ListenForUpdates(); }
-        Log.Info($"Private Magic Chests (No More Communism) r5 {Version} | {Mods.Side} | ashborne:main protocol 4 | F8={(!server && Ui.Available)}");
+        Log.Info($"Private Magic Chests (No More Communism) r5.1 {Version} | {Mods.Side} | ashborne:main protocol 5.1 | F8={(!server && Ui.Available)}");
     }
 
     public override void OnUnload()
@@ -69,6 +69,7 @@ public sealed partial class ChestMod : Mod
             updateWindow.Dispose();
             updateWindow = null;
         }
+        propWatch?.Dispose();
         closeKey?.Dispose();
         runs.Clear();armed.Clear();stationIds.Clear();
         foreach(var g in guards.Values) g.Dispose();
@@ -94,6 +95,7 @@ public sealed partial class ChestMod : Mod
         cooldown.Remove(player);
         armed.RemoveWhere(x=>x.Player==player);
         runs.Remove(player);
+        pending.RemoveAll(j=>j.Peer.Player==player);
         foreach(var k in links.Keys.Where(k=>k.Player==player).ToArray()) {
             links[k].Dispose();
             links.Remove(k);
@@ -101,6 +103,7 @@ public sealed partial class ChestMod : Mod
     }
     void Forget(EntityId chest)
     {
+        quarantined.Remove(chest);
         stationIds.Remove(chest);
         armed.RemoveWhere(x=>x.Station==chest);
         if(guards.Remove(chest,out var old)) old.Dispose();
@@ -122,12 +125,13 @@ public sealed partial class ChestMod : Mod
         if(!registryApplied) return;
         Registries.Read(s=>{
             var isolated=s.Storage.Select("game:prop_decoration_t*_storage_*_magic")
-                .Where(e=>e.Id.IsGame && !e.CraftingStock).Select(e=>e.Id.Name);
+                .Where(e=>e.Id.IsGame && !e.CraftingStock && e.AreaDeposit!=true).Select(e=>e.Id.Name);
             registryApplied=Magic.IsSubsetOf(isolated);
         });
     }
     string Health()
     {
+        if(!Gameplay.EntityEventsAvailable || !HooksReady())return "HW2 Native storage protection is unavailable.";
         if(!Saves.WorldDataReady || !EntityData.Available) return "Wacht op de wereldopslag van Kiln.";
         if(EntityData.Waiting>0) return "Kiln koppelt de opgeslagen rechten aan de kisten.";
         if(!registryApplied) return "De server kan de Magic Chests niet afzonderen. Gebruik ze nog niet voor privéopslag.";
@@ -144,27 +148,28 @@ public sealed partial class ChestMod : Mod
     {
         try {
             ++ticks;
+            DrainMoves();
             if(pending.Count>0) FinishStacks();
-            if(runs.Count>0) PumpStations();
-            if(ticks%3==1 && status=="" && stationIds.Count>0) CheckSteps();
-            if(ticks%10!=1) return;
-            if(!registryApplied && ticks%50==1) CheckRegistry();
-            if(ticks%3600==101) CheckRegistry();
-            if(EntityData.Available && Saves.WorldDataReady) ReconcileGuards();
+            covered=false;
+            if(ticks%50==1) CheckRegistry();
+            if(EntityData.Available && Saves.WorldDataReady && EntityData.Waiting==0){
+                ReconcileGuards();
+                covered=true;
+            }
             string current=Health();
+            if(current==""&&!covered)current="HW2 Waiting for protection.";
+            if(current=="")SyncCraft();
+            else DropLinks();
             if(current=="" && (status!="" || ticks%1200==1)){
                 int count=Bases.All.Sum(b=>Chests(b).Length);
-                Log.Info($"V4 basiscontrole | bases={Bases.All.Count} | Magic Chests={count} | gedeeld via spel=0");
+                Log.Info($"R5.1 basiscontrole | bases={Bases.All.Count} | Magic Chests={count} | gedeeld via spel=0");
             }
-            if(current!=status || ticks==101) Log.Info($"V4 status | stock={(registryApplied?"5/5":"pending")} | saved={Saves.WorldDataReady} | protected={guards.Count} | {(current==""?"READY":current)}");
+            if(current!=status || ticks==101) Log.Info($"R5.1 status | stock={(registryApplied?"5/5":"pending")} | saved={Saves.WorldDataReady} | protected={guards.Count} | {(current==""?"READY":current)}");
             status=current;
-            if(status!=""){ DropLinks(); return; }
-            SyncCraft();
-        } catch(Exception e) {
-            DropLinks();
-            status="Servercontrole mislukt. Gebruik de kist nog niet voor privéopslag.";
-            Report(e);
-        }
+            if(runs.Count>0) PumpStations();
+            if(status!="")return;
+            if(ticks%3==1 && stationIds.Count>0) CheckSteps();
+        } catch(Exception e) { Fault(e); }
     }
     static bool InventoryAccess(Player p)=>p.State==PlayerState.InGame && p.SteamId!=0 && p.PermissionsKnown && p.Can(PlayerPermissions.AccessInventories);
     static bool IsMagic(EntityId chest)=>Spawn.Inspect(chest)?.TemplateName is string name && Magic.Contains(name);
@@ -179,7 +184,7 @@ public sealed partial class ChestMod : Mod
     {
         guards.TryGetValue(chest,out var g);
         if(g!=null && g.Open.Active && g.Break.Active && g.Revision==a.Revision) return;
-        var o=new ProtectedObject{Entity=chest,Name="Private Magic Chests (No More Communism)",AllowAdmins=false,AllowedSteamIds=a.Openers.ToArray(),
+        var o=new ProtectedObject{Entity=chest,Name="Private Magic Chests (No More Communism)",AllowAdmins=false,AllowedSteamIds=a.Owner==0?Array.Empty<ulong>():a.Openers.ToArray(),
             Deny=GameplayActions.Interact|GameplayActions.Loot|GameplayActions.Transfer};
         if(g!=null && g.Open.Active && g.Break.Active) {
             g.Open.Update(o);
@@ -198,16 +203,26 @@ public sealed partial class ChestMod : Mod
         var active=new HashSet<EntityId>();
         foreach(var chest in EntityData.Entities) {
             if(ReadStation(chest) is {} station){
-                if(StationRadius(chest)==0)continue;
+                if(StationRadius(chest)==0)throw new InvalidDataException("Unresolved station");
                 active.Add(chest);stationIds.Add(chest);
                 GuardStation(chest,station);
+                if(!Active(chest,station.Revision))throw new IOException("Station guard inactive");
                 continue;
             }
             if(Read(chest) is not {} a)continue;
+            if(!IsMagic(chest))throw new InvalidDataException("Unresolved chest");
             active.Add(chest);
             GuardChest(chest,a);
+            if(!Active(chest,a.Revision))throw new IOException("Chest guard inactive");
         }
-        foreach(var c in guards.Keys.Where(k=>!active.Contains(k)).ToArray()) Forget(c);
+        foreach(var c in guards.Keys.Where(k=>!active.Contains(k)).ToArray()){
+            if(!quarantined.Contains(c))throw new IOException("Private record missing. Check save bindings.");
+            if(!EntityData.IsPersistent(c))throw new IOException("Waiting for persistent storage identity.");
+            if(Read(c)!=null||ReadStation(c)!=null)throw new IOException("Waiting for guard reconciliation.");
+            Forget(c);
+        }
+        quarantined.Clear();
+        if(guards.Count!=active.Count)throw new IOException("Incomplete protection");
     }
     void Store(EntityId chest,Access? old,Access? value)
     {
@@ -218,6 +233,7 @@ public sealed partial class ChestMod : Mod
                 Forget(chest);
             } else {
                 GuardChest(chest,value);
+                if(!Active(chest,value.Revision))throw new IOException("Guard unavailable");
                 EntityData.Set(chest,Key,value);
                 if(Read(chest)?.Revision!=value.Revision) throw new InvalidOperationException("Opslag mislukt");
             }
@@ -226,7 +242,7 @@ public sealed partial class ChestMod : Mod
             else { GuardChest(chest,old); EntityData.Set(chest,Key,old); }
             throw;
         }
-        Log.Info($"V4 kist {chest} | {(value==null?"openbaar":old==null?"privé":"rechten aangepast")}");
+        try{Log.Info($"V4 kist {chest} | {(value==null?"openbaar":old==null?"privé":"rechten aangepast")}");}catch(Exception ex){Report(ex);}
     }
 
     // Only the server holds links. No ordinary chest, fruit tree or station is included.
@@ -245,7 +261,10 @@ public sealed partial class ChestMod : Mod
             if(!InventoryAccess(p) || Bases.Of(p.Entity) is not {} area) continue;
             if(!byBase.TryGetValue(area.Id,out var list)) byBase[area.Id]=list=Chests(area);
             foreach(var chest in list) {
-                if(Read(chest) is {} a && !a.Can(p.SteamId,Permit.Craft)) continue;
+                if(!EntityData.IsPersistent(chest)||Bases.Of(chest)?.Id!=area.Id)continue;
+                if(Read(chest) is {} a){
+                    if(!Active(chest,a.Revision)||!a.Can(p.SteamId,Permit.Craft))continue;
+                }else if(guards.ContainsKey(chest))continue;
                 want.Add((p.Entity,p.SteamId,chest));
             }
         }
@@ -253,19 +272,20 @@ public sealed partial class ChestMod : Mod
             links[k].Dispose();links.Remove(k);
         }
         foreach(var k in want) if(!links.ContainsKey(k) && Items.Read(k.Chest)?.Initialized==true)
-            links[k]=Crafting.AddSource(k.Player,k.Chest);
+            links[k]=Crafting.AddSource(k.Player,k.Chest,new CraftSourceOptions{
+                Fills=Capabilities.Is(Stations.FillCapability),
+                Building=Capabilities.Is(Crafting.BuildSourcesCapability)
+            });
     }
     void Transfer(PlayerClientActionEvent e)
     {
-        if(!e.CanCancel || e.Name!="inventoryTransferAction" || guards.Count==0) return;
-        if(Items.Transfers.ParseAction(e.Payload) is not {} m) return;
+        if(e.Name!="inventoryTransferAction")return;
+        if(!e.CanCancel){Fault(new IOException("Transfer cancellation unavailable"));return;}
         try {
-            foreach(var id in new[]{m.Source,m.Target}) {
-                if(!guards.ContainsKey(id)) continue;
-                var a=Read(id);
-                if(!InventoryAccess(e.Player) || a==null || !a.Can(e.Player.SteamId,Permit.Open) ||
-                    (m.RefillStacks && !a.Can(e.Player.SteamId,Permit.Stack))) { e.Cancel();return; }
-            }
-        } catch(Exception ex){e.Cancel();Report(ex);}
+            if(Items.Transfers.ParseAction(e.Payload) is not {} m){e.Cancel();return;}
+            var need=NativeRights(m.RefillStacks);
+            foreach(var id in new[]{m.Source,m.Target,m.SourceSlot.Inventory,m.TargetSlot.Inventory}.Distinct())
+                if(!Allowed(id,e.Player.Entity,need)){e.Cancel();return;}
+        }catch(Exception ex){e.Cancel();Report(ex);}
     }
 }

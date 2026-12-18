@@ -2,8 +2,8 @@ using Kiln;
 namespace Ashborne;
 public sealed partial class ChestMod
 {
-    sealed record Ticket(string Id,ulong User,EntityRef Chest,string Revision,ulong[] Rows,long Expires,bool Stations=false,bool Modern=false,int Slots=-1);
-    sealed record Pending(Task<MoveResult> Move, NetPeer Peer, ulong User, int Seq);
+    sealed record Ticket(string Id,ulong User,EntityRef Chest,string Revision,ulong[] Rows,long Expires,bool Stations=false,bool Modern=false,InventorySlot[]? Contents=null);
+    sealed record Pending(Task<MoveResult> Move, NetPeer Peer, ulong User, int Seq,long Deadline);
     readonly List<Pending> pending=[];
     static string Label(string? raw)
     {
@@ -29,6 +29,7 @@ public sealed partial class ChestMod
     }
     void Handle(ActionRequest q,NetContext ctx)
     {
+        bool committed=false;
         try {
             var p=Players.Find(ctx.Sender.Player);
             if(p==null || p.State!=PlayerState.InGame || p.AccountId==0 || p.AccountId!=ctx.Sender.AccountId || p.SteamId==0) {
@@ -38,16 +39,17 @@ public sealed partial class ChestMod
             if(cooldown.TryGetValue(p.Entity,out long due) && now<due) return;
             cooldown[p.Entity]=now+80;
             if(!InventoryAccess(p)){ctx.Reply(new View(q.Sequence,"Je servergroep geeft geen toegang tot inventarissen."));return;}
-            if(status!=""){ctx.Reply(new View(q.Sequence,status));return;}
+            if(!Ready()){ctx.Reply(new View(q.Sequence,status==""?"HW2 Storage is not ready.":status));return;}
             if(q.Command=="look") Log.Info($"V4 F8 / antwoord voor speler {p.Entity}");
-            var result=Execute(q,p,ctx.Sender);
+            var result=Execute(q,p,ctx.Sender,ref committed);
             if(result!=null) ctx.Reply(result);
         } catch(Exception e) {
             Report(e);
-            ctx.Reply(new View(q.Sequence,"Actie niet bevestigd. Controleer de kist opnieuw. Zie het serverlogboek."));
+            if(committed)Fault(e);
+            ctx.Reply(new View(q.Sequence,committed?"HW2 Change saved. Refresh before continuing. Storage checks are restarting.":"Actie niet bevestigd. Controleer de kist opnieuw. Zie het serverlogboek."));
         }
     }
-    View? Execute(ActionRequest q,Player p,NetPeer peer)
+    View? Execute(ActionRequest q,Player p,NetPeer peer,ref bool committed)
     {
         View Error(string message)=>new(q.Sequence,message);
         if(p.Position is not {} pos || Bases.Of(p.Entity) is not {} zone) return Error("Ga binnen je basis naast een Magic Chest staan.");
@@ -73,21 +75,24 @@ public sealed partial class ChestMod
                 chest=stable[(stable.IndexOf(chest)+1)%stable.Count];
             }
         }
-        if(found.Contains(chest))return StationAction(q,p,peer,zone,chest,t,nearby.Count>1,modern);
+        if(found.Contains(chest))return StationAction(q,p,peer,zone,chest,t,nearby.Count>1,modern,ref committed);
         if(!EntityData.IsPersistent(chest)) return Error("Kiln kan deze kist nog niet blijvend herkennen. Probeer het opnieuw.");
         if(Items.Read(chest) is not {Initialized:true} inv) return Error("De inhoud wordt geladen. Probeer het opnieuw.");
         var a=Read(chest);
         if(t!=null && q.Command!="next" && t.Revision!=(a?.Revision??""))
             return Error("De rechten zijn ondertussen gewijzigd. Haal de actuele rechten op.");
+        if((q.Command is "claim" or "set" or "release") && Busy(chest))
+            return Error("HW2 Transfer pending. Wait for it to finish and refresh.");
         var msg="";
         switch(q.Command){
             case "look":case "next":case "refresh":break;
             case "claim":
-                bool confirmed=modern && q.Value==1 && t!=null && t.Slots==inv.UsedSlots && t.Slots>0;
+                if(t==null || !Matches(t.Contents,Snapshot(inv)))return Error("HW2 Contents changed. Check the chest again.");
+                bool confirmed=modern && q.Value==1 && t!=null && inv.UsedSlots>0 && Matches(t.Contents,Snapshot(inv));
                 if(inv.UsedSlots>0 && !confirmed)return Error("HW2 Check this chest again and confirm that you want to keep its contents private.");
                 if(!Access.MayClaim(p.SteamId,Builder(p,zone),inv.UsedSlots,a!=null,confirmed)) return Error("Claimen mag alleen bij een lege, vrije kist met bouwrechten.");
                 var created=Access.Claim(p.SteamId,Label(p.Name),true,inv.UsedSlots,false,confirmed);
-                Store(chest,null,created);a=created;msg="Deze kist is nu privé.";break;
+                Store(chest,null,created);committed=true;a=created;msg="Deze kist is nu privé.";break;
             case "set":
                 if(a==null || a.Owner!=p.SteamId || t==null || q.Row<0 || q.Row>=t.Rows.Length || q.Value<0 || q.Value>7)
                     return Error("Alleen de eigenaar kan rechten wijzigen.");
@@ -96,14 +101,15 @@ public sealed partial class ChestMod
                 bool present=guest!=null && guest.State==PlayerState.InGame;
                 if(!present && q.Value!=0) return Error("Deze speler is vertrokken. Ververs de lijst.");
                 var updated=a.Change(p.SteamId,t.Revision,target,Label(guest?.Name),(Permit)q.Value,present);
-                Store(chest,a,updated);a=updated;msg="De server heeft de rechten aangepast.";break;
+                Store(chest,a,updated);committed=true;a=updated;msg="De server heeft de rechten aangepast.";break;
             case "release":
                 if(a==null || t==null || !a.MayRelease(p.SteamId,Admin(p),t.Revision)) return Error("Alleen de eigenaar of een beheerder kan deze kist vrijgeven.");
-                Store(chest,a,null);a=null;msg="De kist is weer openbaar.";break;
+                Store(chest,a,null);committed=true;a=null;msg="De kist is weer openbaar.";break;
             case "stack":
                 if(a!=null && !a.Can(p.SteamId,Permit.Stack)) return Error("Je mag hier niet stapelen.");
-                if(runs.ContainsKey(p.Entity)||pending.Any(e=>e.User==p.SteamId)) return Error("Er loopt nog een opdracht.");
-                pending.Add(new(Items.QuickStack(p.Entity,chest),peer,p.SteamId,q.Sequence));
+                if(!StackAllowed(chest,p.SteamId))return Error("HW2 Check this chest again.");
+                if(Busy(chest)||BusyUser(p.SteamId)||runs.ContainsKey(p.Entity)||pending.Any(e=>e.User==p.SteamId)) return Error("Er loopt nog een opdracht.");
+                pending.Add(new(Submit(p,chest,default),peer,p.SteamId,q.Sequence,Environment.TickCount64+12000));
                 return null;
             default:return Error("Onbekende opdracht. Controleer de versie van Ashborne.");
         }
@@ -116,13 +122,13 @@ public sealed partial class ChestMod
                         .OrderBy(x=>x.Name).ThenBy(x=>x.Slot)) {
                 if(ids.Contains(who.SteamId)) continue;
                 ids.Add(who.SteamId);
-                rows.Add(new($"{Label(who.Name)} · {who.Slot+1}",a!.For(who.SteamId),true));
+                rows.Add(new($"{PlayerLabel(who.SteamId,who.Name)} · {who.Slot+1}",a!.For(who.SteamId),true));
             }
             foreach(var g in a!.Guests.Where(x=>!ids.Contains(x.Steam))) {
-                ids.Add(g.Steam);rows.Add(new(Label(g.Name),g.Rights,false));
+                ids.Add(g.Steam);rows.Add(new(PlayerLabel(g.Steam,g.Name),g.Rights,false));
             }
         }
-        var ticket=new Ticket(Guid.NewGuid().ToString("N"),p.SteamId,EntityRef.Of(chest),a?.Revision??"",ids.ToArray(),Environment.TickCount64+90000,stations,modern,inv.UsedSlots);
+        var ticket=new Ticket(Guid.NewGuid().ToString("N"),p.SteamId,EntityRef.Of(chest),a?.Revision??"",ids.ToArray(),Environment.TickCount64+90000,stations,modern,Snapshot(inv));
         tickets[p.Entity]=ticket;
         var claim=a==null && Access.MayClaim(p.SteamId,Builder(p,zone),inv.UsedSlots,false,modern);
         if(msg=="" && a==null && !claim) msg=inv.UsedSlots>0&&!modern?"Maak de kist eerst leeg om hem privé te maken.":"Je hebt bouwrechten nodig om deze kist privé te maken.";
@@ -134,15 +140,16 @@ public sealed partial class ChestMod
     {
         for(int i=pending.Count-1;i>=0;i--){
             var job=pending[i];
-            if(!job.Move.IsCompleted) continue;
+            if(!job.Move.IsCompleted && Environment.TickCount64<=job.Deadline)continue;
             pending.RemoveAt(i);
             string message;
-            try {
+            if(!job.Move.IsCompleted)message="HW2 Transfer timed out. Check inventory before retrying.";
+            else try {
                 var r=job.Move.GetAwaiter().GetResult();
                 message=r.Succeeded?(r.Done>0?$"{r.Done} voorwerpen gestapeld.":"Geen passende stapels met vrije ruimte."):"Stapelen mislukt. Controleer de kist.";
             } catch(Exception ex){ Report(ex);message="De server kon het stapelen niet bevestigen."; }
             if(Players.Find(job.Peer.Player)?.SteamId==job.User)
-                channel.SendTo(job.Peer,new View(job.Seq,message+" Kies 'Dichtstbij' voor de actuele rechten."));
+                channel.SendTo(job.Peer,new View(job.Seq,message,Completion:true));
         }
     }
 }

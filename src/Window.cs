@@ -48,11 +48,14 @@ public sealed partial class ChestMod
             Hud.Toast(key.IsNone?"Private Magic Chests (No More Communism)   ·   Ready":$"Private Magic Chests (No More Communism)   ·   {key}",ToastKind.Success);
         };
     }
+    static bool ToastResult(View v,int current,bool open)=>v.Completion && (v.Sequence!=current||!open);
     void Receive(View v)
     {
         if(v.Sequence==-3 && v.Message.StartsWith("HW2 ",StringComparison.Ordinal)){
             Hud.Toast(Copy.Message(v.Message),ToastKind.Info);return;
         }
+        if(ToastResult(v,Volatile.Read(ref sequence),window?.Open==true))
+            Hud.Toast(Copy.Message(v.Message),ToastKind.Info);
         if(v.Sequence==Volatile.Read(ref sequence))view=v with {Message=Copy.Message(v.Message)};
     }
     void Ask(string op,View? current,int row=0,int value=0)

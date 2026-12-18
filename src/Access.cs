@@ -44,4 +44,4 @@ public record View(int Sequence, string Message, string Ticket="", string Chest=
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     bool Filled=false,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? CustomName=null);
+    string? CustomName=null, bool Completion=false);

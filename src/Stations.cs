@@ -24,13 +24,14 @@ public sealed partial class ChestMod {
     void GuardStation(EntityId id,StationLock a)=>GuardChest(id,new Access(a.Owner,a.Name,a.Revision,[]));
     void StoreStation(EntityId id,StationLock? before,StationLock? next){
         if(!EntityData.IsPersistent(id)||StationRadius(id)==0)throw new InvalidOperationException("Station not ready");
-        if(runs.Values.Any(x=>x.Station.Id==id))throw new InvalidOperationException("Station in use");
+        if(Busy(id)||runs.Values.Any(x=>x.Station.Id==id))throw new InvalidOperationException("Station in use");
         if(next==null){
             if(!EntityData.Remove(id,StationKey))throw new InvalidOperationException("Cannot release station");
             Forget(id);return;
         }
         try{
             GuardStation(id,next);
+            if(!Active(id,next.Revision))throw new IOException("Station guard unavailable");
             EntityData.Set(id,StationKey,next);
             if(ReadStation(id)!=next)throw new InvalidOperationException("Station save failed");
             stationIds.Add(id);
@@ -59,7 +60,7 @@ public sealed partial class ChestMod {
             .OrderBy(x=>x.Distance).ThenBy(x=>x.Ref.Id.Value).ToList();
     }
 
-    View? StationAction(ActionRequest q,Player p,NetPeer peer,BaseInfo zone,EntityId id,Ticket? previous,bool more,bool modern){
+    View? StationAction(ActionRequest q,Player p,NetPeer peer,BaseInfo zone,EntityId id,Ticket? previous,bool more,bool modern,ref bool committed){
         View Error(string message)=>new(q.Sequence,"HW2 "+message);
         if(!EntityData.IsPersistent(id)||World.Position(id) is not {} pos||p.Position is not {} standing ||
            pos.DistanceTo(standing)>Range||Bases.Of(id)?.Id!=zone.Id||StationRadius(id)==0)
@@ -69,24 +70,22 @@ public sealed partial class ChestMod {
             return Error("This station changed. Select it again.");
         bool builder=Builder(p,zone);
         if(q.Command.StartsWith("station.",StringComparison.Ordinal) && (previous==null||previous.Chest.Id!=id||
-           runs.Values.Any(x=>x.Station.Id==id)))return Error("Station busy. Try again shortly.");
+           Busy(id)||runs.Values.Any(x=>x.Station.Id==id)))return Error("Station busy. Try again shortly.");
         switch(q.Command){
             case "look":case "next":case "refresh":break;
             case "station.claim":
                 if(!builder||state!=null)return Error("You need building rights and an unclaimed station.");
                 var next=StationLock.Claim(p.SteamId,Label(p.Name),true);
-                StoreStation(id,null,next);state=next;break;
+                StoreStation(id,null,next);committed=true;state=next;break;
             case "station.release":
                 if(state==null||!state.CanRelease(p.SteamId,Admin(p)))return Error("Only the owner or an admin can release a station.");
-                StoreStation(id,state,null);state=null;break;
+                StoreStation(id,state,null);committed=true;state=null;break;
             case "station.auto":
                 if(state==null||!state.Owns(p.SteamId)||q.Value is not (0 or 1))return Error("Only the owner can change Auto Stack.");
                 var updated=state.Toggle(p.SteamId,q.Value==1);
-                StoreStation(id,state,updated);state=updated;
-                if(updated.Auto){
-                    if(standing.DistanceTo(pos)<=StationRules.StepIn)UseStationFor(p.Entity,id,"enable");
-                    else armed.Add((p.Entity,id));
-                }
+                StoreStation(id,state,updated);committed=true;state=updated;
+                // Only an observed exit and re-entry can trigger Auto Stack.
+                armed.Remove((p.Entity,id));
                 break;
             case "station.stack":
                 state??=StationLock.Public(p.SteamId);
@@ -105,10 +104,10 @@ public sealed partial class ChestMod {
     }
 
     string StartRun(Player player,EntityId id,StationLock state,NetPeer? peer,int seq){
-        if(runs.ContainsKey(player.Entity)||pending.Any(x=>x.User==player.SteamId))return "Quick Stack is already running.";
+        if(BusyUser(player.SteamId)||runs.ContainsKey(player.Entity)||pending.Any(x=>x.User==player.SteamId))return "Quick Stack is already running.";
         if(!InventoryAccess(player)||!state.Owns(player.SteamId)||Bases.Of(player.Entity) is not {} zone ||
            World.Position(id) is not {} at||player.Position is not {} pos||!(pos.DistanceTo(at)<=Range)||
-           !EntityData.IsPersistent(id)||!state.Matches(ReadStation(id))||status!=""||Health()!="")return "Check the station again.";
+           !EntityData.IsPersistent(id)||!state.Matches(ReadStation(id))||!Ready())return "Check the station again.";
         var destinations=Targets(id,state,player.SteamId,zone);
         if(destinations.Count==0)return state.Shared?"No public Magic Chests in range. Make this station private to use your own chests.":"No private Magic Chests of yours are within this station’s reach.";
         lastUse[player.Entity]=(id,Environment.TickCount64+850);
@@ -130,12 +129,15 @@ public sealed partial class ChestMod {
         var summary=r.Moved==0?$"No space for matching backpack items in {mode} chests.":$"Moved {r.Moved} {(r.Moved==1?"item":"items")} into {r.Used} {mode} {(r.Used==1?"chest":"chests")}.";
         if(interrupted)summary=r.Moved>0?summary+" Stopped early. Check your backpack.":"Stopped early. Check your backpack before trying again.";
         Log.Info($"R3 station={r.Station.Id} type={mode} moved={r.Moved} chests={r.Used} interrupted={interrupted}");
-        if(r.Peer is {} peer)channel.SendTo(peer,new View(r.Sequence,"HW2 "+summary));
+        if(r.Peer is {} peer)channel.SendTo(peer,new View(r.Sequence,"HW2 "+summary,Completion:true));
         else Notify(r.Player.Id,summary);
     }
     void PumpStations(){
         foreach(var r in runs.Values.ToArray()){
             try{
+                if(!Ready() || (Environment.TickCount64>r.Deadline && r.Current?.IsCompleted!=true)){
+                    EndRun(r,true); continue;
+                }
                 if(r.Current!=null){
                     if(!r.Current.IsCompleted)continue;
                     var done=r.Current.GetAwaiter().GetResult();
@@ -144,7 +146,7 @@ public sealed partial class ChestMod {
                     if(!done.Succeeded && done.Status!=ItemsStatus.NoRoom && done.Status!=ItemsStatus.NotEnough){EndRun(r,true);continue;}
                 }
                 if(r.Queue.Count==0){EndRun(r,false);continue;}
-                if(Environment.TickCount64>r.Deadline || status!=""||Health()!=""||!r.Player.IsAlive||!r.Station.IsAlive||
+                if(Environment.TickCount64>r.Deadline || !Ready()||!r.Player.IsAlive||!r.Station.IsAlive||
                     Players.Find(r.Player.Id) is not {} p||!InventoryAccess(p)||p.SteamId!=r.Owner||
                     p.Position is not {} pos|| World.Position(r.Station.Id) is not {} at||!(pos.DistanceTo(at)<=Range)||
                     Bases.Of(p.Entity) is not {} zone||(ReadStation(r.Station.Id)??StationLock.Public(r.Owner)) is not {} state||state.Revision!=r.Revision||
@@ -152,7 +154,8 @@ public sealed partial class ChestMod {
                     EndRun(r,true);continue;
                 }
                 var dest=r.Queue.Dequeue();
-                r.Current=Items.QuickStack(p.Entity,dest.Ref.Id);
+                if(Busy(dest.Ref.Id)||!StackAllowed(dest.Ref.Id,p.SteamId)){EndRun(r,true);continue;}
+                r.Current=Submit(p,dest.Ref.Id,r.Station.Id);
             }catch(Exception e){Report(e);EndRun(r,true);}
         }
     }
