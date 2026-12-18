@@ -9,8 +9,10 @@ using Microsoft.Win32;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
 [assembly:AssemblyTitle("Private Magic Chests (No More Communism)")]
-[assembly:AssemblyVersion("0.5.0.1")]
+[assembly:AssemblyVersion("0.5.0.2")]
 [assembly:AssemblyInformationalVersion("0.5.0-alpha.1+private-magic-chests.5")]
 static class Install {
  const string Receipt=".ashborne-v4.sha256", Previous=".ashborne-v3.txt";
@@ -153,6 +155,87 @@ static class Install {
   return manifest.Split(new[]{'\n'},StringSplitOptions.RemoveEmptyEntries)
     .ToDictionary(line=>line.Substring(65).TrimEnd(),line=>line.Substring(0,64),StringComparer.OrdinalIgnoreCase);
  }
+ // A receipt records versions, not ownership of a pre-existing runtime.
+ const string OwnerFile=".pmc-installed-kiln";
+ const string OwnerText="Private Magic Chests / clean Kiln 33.8 install / v1";
+ static bool AppFile(string path){
+  return path=="PMC-Update.exe" || path.StartsWith(ModFolder,StringComparison.Ordinal);
+ }
+ static bool Present(string root,string relative){
+  var path=At(root,relative);
+  return File.Exists(path)||Directory.Exists(path);
+ }
+ static bool HasKiln(string root){
+  return Present(root,"kiln")||Present(root,"dinput8.dll");
+ }
+ public static string Hint(string raw){
+  try{
+   string root=Folder(raw);
+   if(File.Exists(At(root,Receipt)))return "Existing install · Check files and keep other mods.";
+   if(Small)return "Use the full setup for a first installation.";
+   if(HasKiln(root))return "Existing loader · Setup will check compatibility first.";
+   return "New install · Includes Kiln and Private Magic Chests.";
+  }catch{return "Check your Enshrouded folder.";}
+ }
+ static bool OtherMods(string root){
+  foreach(string relative in new[]{"kiln/mods","kiln/plugins","kiln/native","kiln/profiles","mods"}){
+   string dir=At(root,relative);
+   if(File.Exists(dir))return true;
+   if(Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any(e=>
+       relative!="kiln/mods" || !Path.GetFileName(e).Equals("ashborne",StringComparison.OrdinalIgnoreCase)))return true;
+  }
+  return Present(root,"kiln/chain.ini");
+ }
+ static void CheckConflicts(string root,bool v3){
+  foreach(var rel in new[]{"winhttp.dll","version.dll","dxgi.dll","d3d11.dll","dsound.dll","BepInEx","doorstop_config.ini"})
+   if(Present(root,rel))throw new IOException("Possible loader conflict: "+rel+". Check your mod manager. No files changed.");
+  if(!v3 && (Present(root,"powrprof.dll") || Present(root,"mods/enshwick")))
+   throw new IOException("Another loader was detected. No files changed.");
+  string mods=At(root,"kiln/mods");
+  if(!Directory.Exists(mods))return;
+  foreach(string entry in Directory.EnumerateFileSystemEntries(mods)){
+   string name=Path.GetFileName(entry);
+   if(name.Equals("ashborne",StringComparison.OrdinalIgnoreCase))continue;
+   if(name.Equals("ashborne.kiln",StringComparison.OrdinalIgnoreCase))
+    throw new IOException("Another copy of Private Magic Chests was detected.");
+   if(!Directory.Exists(entry))continue;
+   string manifest=At(root,"kiln/mods/"+name+"/kiln.mod.json");
+   if(File.Exists(manifest) && new FileInfo(manifest).Length<=1048576 &&
+      Regex.IsMatch(File.ReadAllText(manifest),"\"id\"\\s*:\\s*\"ashborne\"",RegexOptions.IgnoreCase))
+     throw new IOException("Another copy of Private Magic Chests was detected. Keep only one copy.");
+  }
+ }
+ static bool Matches(string root,KeyValuePair<string,string> row){
+  var file=At(root,row.Key);
+  return File.Exists(file) && Hash(file)==row.Value;
+ }
+ static void InspectModFolder(string root,Dictionary<string,string> expected){
+  string dir=At(root,"kiln/mods/ashborne");
+  if(File.Exists(dir))throw new IOException("A file blocks the mod folder.");
+  if(!Directory.Exists(dir))return;
+  foreach(string name in Directory.EnumerateFileSystemEntries(dir))
+   if(!expected.ContainsKey(ModFolder+Path.GetFileName(name)) || Directory.Exists(name))
+    throw new IOException("Custom files in the Private Magic Chests folder. No files changed.");
+ }
+ [DataContract]
+ sealed class RuntimeOptions {
+  [DataMember(Name="clr",IsRequired=true)] public bool Managed=false;
+ }
+ static bool EnabledConfig(string path){
+  try{
+   if(new FileInfo(path).Length>65536)return false;
+   using(var stream=File.OpenRead(path)){
+    var config=(RuntimeOptions)new DataContractJsonSerializer(typeof(RuntimeOptions)).ReadObject(stream);
+    return config!=null && config.Managed;
+   }
+  }catch{return false;}
+ }
+ static void CheckRuntime(string root,Dictionary<string,string> expected){
+  foreach(var row in expected)
+   if(!AppFile(row.Key) && !Matches(root,row) &&
+      !(row.Key=="kiln/kiln.json" && EnabledConfig(At(root,row.Key))))
+    throw new IOException("Kiln 0.2.0-dev.33.8 is required. Missing or different file: "+row.Key+". Your loader was left untouched.");
+ }
  public static string Primary(string raw){
   try{
    var root=Folder(raw);
@@ -183,25 +266,40 @@ static class Install {
   if(restore && installed!=modern)throw new IOException("No update to undo.");
   if(check && installed!=modern)throw new IOException("A previous client is installed. Choose Update & Play.");
   if(remove && installed!=modern)throw new IOException("Use the matching installer to remove the previous client.");
+  string ownerPath=At(root,OwnerFile);
+  bool bundled=owned && File.Exists(ownerPath) && File.ReadAllText(ownerPath)==OwnerText;
+  if(Present(root,OwnerFile) && !bundled)throw new IOException("Unrecognized Kiln ownership record. No files changed.");
+  bool cleanInstall=!owned && !HasKiln(root);
+  bool removeLoader=remove && bundled && !OtherMods(root) &&
+   ListFiles(modern).Where(row=>!AppFile(row.Key)).All(row=>Matches(root,row));
+  bool appOnly=!cleanInstall && !removeLoader;
   var previous=remove ? new List<string>() : Legacy(root);
-  if((check||Small) && previous.Count!=0) throw new IOException("An older client is active. Use the full Private Magic Chests installer.");
-  if(!remove && !owned && Directory.Exists(At(root,"kiln")) && (File.Exists(At(root,"kiln/kiln-core.dll"))||File.Exists(At(root,"kiln/kiln.json"))))
-    throw new IOException("A separate Kiln installation was found. Use the standalone mod files for Kiln 33.8.");
-  if(!remove && Directory.Exists(At(root,"kiln/plugins")) && Directory.EnumerateFiles(At(root,"kiln/plugins"),"*.dll").Any())
-    throw new IOException("Separate Kiln plug-ins detected. Use a clean game folder or the standalone mod files.");
+  if(previous.Count!=0 && !cleanInstall)throw new IOException("Multiple mod installations detected. No files changed.");
+  if(!remove)CheckConflicts(root,previous.Count!=0);
+  if(cleanInstall && previous.Count==0 && OtherMods(root))
+   throw new IOException("Unrecognized mod folders. Check your existing loader before installing Kiln.");
   string target=restore?fourth:modern;
   var before=ListFiles(installed);
   var after=ListFiles(target);
+  InspectModFolder(root,after);
+  if(!cleanInstall && !remove){
+   progress(4,"Verifying existing Kiln files…");
+   CheckRuntime(root,after);
+   if(!owned){
+    // Adopt only an exact official standalone R4/R5 copy, never a partial or modified one.
+    string dir=At(root,"kiln/mods/ashborne");
+    if(Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any()){
+     var knownCopy=new[]{after,ListFiles(fourth)}.FirstOrDefault(index=>
+      index.Where(row=>row.Key.StartsWith(ModFolder,StringComparison.Ordinal)).All(row=>Matches(root,row)));
+     if(knownCopy==null)throw new IOException("Unknown or modified Private Magic Chests folder. No files changed.");
+     before=knownCopy.Where(row=>row.Key.StartsWith(ModFolder,StringComparison.Ordinal)).ToDictionary(row=>row.Key,row=>row.Value);
+    }
+   }
+  }
   var delta=new List<string>();
   var drop=new List<string>();
   var paths=before.Keys.Union(after.Keys,StringComparer.OrdinalIgnoreCase).ToList();
-  if(Small)paths=paths.Where(p=>p=="PMC-Update.exe" || p.StartsWith(ModFolder,StringComparison.Ordinal)).ToList();
-  if(Small){
-   foreach(string loader in new[]{"dinput8.dll","kiln/kiln-core.dll","kiln/host/Kiln.Ui.dll"}){
-    string file=At(root,loader);
-    if(!File.Exists(file) || Hash(file)!=after[loader])throw new IOException("Kiln 33.8 needs attention. Check "+loader+" with Private Magic Chests Setup.");
-   }
-  }
+  if(appOnly)paths=paths.Where(AppFile).ToList();
   int k=0;
   foreach(string rel in paths){
    string p=At(root,rel);
@@ -220,11 +318,12 @@ static class Install {
   }
   if(check){
    if(delta.Count>0)throw new IOException("Missing files. Run setup again to repair your installation.");
-   return (Small?"Private Magic Chests and the core loader files are verified. ":"All "+paths.Count+" files are verified. ")+Live(root);
+   return "Private Magic Chests and Kiln files verified. "+Live(root);
   }
   if(delta.Count==0 && installed==target && previous.Count==0 && !remove)return "Already up to date.";
   bool replace=target!=installed;
   if(owned && (replace||remove))drop.Add(Receipt);
+  if(bundled && (remove||restore))drop.Add(OwnerFile);
   drop.AddRange(previous);
   string work=At(root,".hearthward-"+Guid.NewGuid().ToString("N"));
   string stage=Path.Combine(work,"new"),stash=Path.Combine(work,"old");
@@ -250,16 +349,18 @@ static class Install {
       if(++k%8==0)progress(26+k*50/delta.Count,"Preparing the mod…");
      }
     }
+    if(cleanInstall){Directory.CreateDirectory(stage);File.WriteAllText(At(stage,OwnerFile),OwnerText);add.Add(OwnerFile);}
     if(replace){Directory.CreateDirectory(stage);File.WriteAllText(At(stage,Receipt),target);add.Add(Receipt);}
     foreach(var rel in previous)CopySafe(At(root,rel),At(backup,rel));
    }
    Closed();
+   if(removeLoader && OtherMods(root))throw new IOException("Other mods appeared during removal. Try again.");
    progress(82,remove?"Removing the mod…":restore?"Restoring the original client…":"Finishing setup…");
    foreach(string rel in drop) {
     string original=At(root,rel),saved=At(stash,rel);
     Directory.CreateDirectory(Path.GetDirectoryName(saved));
     File.Move(original,saved);moved.Add(rel);
-    if(rel==Receipt?File.ReadAllText(saved)!=installed:before.ContainsKey(rel)&&Hash(saved)!=before[rel])
+    if(rel==OwnerFile?File.ReadAllText(saved)!=OwnerText:rel==Receipt?File.ReadAllText(saved)!=installed:before.ContainsKey(rel)&&Hash(saved)!=before[rel])
       throw new IOException("A file changed during setup. Try again after closing the game.");
    }
    k=0;
@@ -271,8 +372,13 @@ static class Install {
    if(!remove && (File.ReadAllText(receipt)!=target||!File.Exists(At(root,"dinput8.dll"))||
        after.Any(row=>(row.Key=="PMC-Update.exe" || row.Key.StartsWith(ModFolder,StringComparison.Ordinal)) && Hash(At(root,row.Key))!=row.Value)))
       throw new IOException("Final verification failed.");
-   Prune(root,moved);
-   if(remove)return "Mod and loader removed. Your saves and logs are untouched.";
+   if(appOnly){
+    var ownDir=At(root,"kiln/mods/ashborne");
+    if(remove && Directory.Exists(ownDir) && !Directory.EnumerateFileSystemEntries(ownDir).Any())
+     Directory.Delete(ownDir);
+   }else Prune(root,moved);
+   if(remove)return removeLoader?"Mod and bundled loader removed.":"Mod removed. Kiln and other mods were kept.";
+   if(!owned && appOnly)return "Mod installed. Your existing Kiln files were kept.";
    if(restore)return "The previous client has been restored.";
    return previous.Count==0 ? "Your mod is ready. Press F8 near a Magic Chest or Quick Stack Station." : "Your mod is ready. V3 was saved in %LOCALAPPDATA%\\Ashborne\\V3-backup.";
   }catch(Exception e){

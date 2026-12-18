@@ -83,7 +83,7 @@ sealed class Setup:Form{
   hint.SetToolTip(change,root==""?"Locate enshrouded.exe":root);
   change.AccessibleDescription=root;
   play.Text=root==""?"Choose game":Install.Primary(root);
-  Status(root==""?"Check Steam under Manage → Browse local files.":play.Text=="Play"?"Press F8 near a Magic Chest or Quick Stack Station.":play.Text=="Update & Play"?"Close Enshrouded before updating.":"Close Enshrouded before installing.",Design.Soft);
+  Status(root==""?"Check Steam under Manage → Browse local files.":play.Text=="Play"?"Press F8 near a Magic Chest or Quick Stack Station.":play.Text=="Update & Play"?"Close Enshrouded before updating.":Install.Hint(root),Design.Soft);
  }
  void Pick(){
   using(var d=new OpenFileDialog{Title="Choose enshrouded.exe",Filter="Enshrouded|enshrouded.exe",CheckFileExists=true,RestoreDirectory=true}){
@@ -94,7 +94,7 @@ sealed class Setup:Form{
   }
  }
  void Info(){
-  MessageBox.Show(this,Design.Name+"  ·  R5\nWindows x64  ·  Steam build 27410447\n"+(Install.Small?"Uses the Kiln runtime already installed.":"Includes Kiln 0.2.0-dev.33.8.")+
+  MessageBox.Show(this,Design.Name+"  ·  R5\nWindows x64  ·  Steam build 27410447\n"+(Install.Small?"Uses the Kiln runtime already installed.":"Smart setup · Reuses matching Kiln 0.2.0-dev.33.8.")+
    "\n\n"+(root==""?"Game folder not selected.":root)+"\n\nPress F8 near a Magic Chest or Quick Stack Station. Press Esc to close.\n\n"+(messageDetail==""?message:messageDetail),"Details",MessageBoxButtons.OK,MessageBoxIcon.Information);
  }
  void Error(string why){
@@ -105,7 +105,7 @@ sealed class Setup:Form{
  async void Run(string mode){
   if(busy)return;
   if(root==""){Pick();return;}
-  if(mode=="uninstall" && MessageBox.Show(this,"Remove Private Magic Chests and the Kiln files installed with it? Your saves and logs will stay in place.","Uninstall",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+  if(mode=="uninstall" && MessageBox.Show(this,"Remove Private Magic Chests? Shared Kiln files will stay. A bundled loader may be removed when no other mods are detected.","Uninstall",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
   if(mode=="restore" && MessageBox.Show(this,"Replace this mod with Private Magic Chests R4? Your server settings stay in place.","Restore previous release",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
   busy=true;messageDetail="";play.Enabled=more.Enabled=change.Enabled=false;
   play.Text=mode=="verify"?"Verifying…":mode=="uninstall"?"Removing…":mode=="restore"?"Restoring…":play.Text=="Play"?"Checking…":play.Text=="Update & Play"?"Updating…":"Installing…";

@@ -27,6 +27,6 @@ import sys,zipfile,pathlib
 d=pathlib.Path(sys.argv[1])
 for kind in ['Setup','Update']:
     name=f'Private-Magic-Chests-{kind}.exe'
-    with zipfile.ZipFile(d/f'Private-Magic-Chests-R5-{kind}.zip','w',zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(d/f'Private-Magic-Chests-R5-Smart-{kind}.zip','w',zipfile.ZIP_DEFLATED) as z:
         z.write(d/name,name)
 PY
