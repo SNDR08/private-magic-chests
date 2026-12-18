@@ -38,6 +38,7 @@ string identity = Identity(next);
 const string installed = "0.5.0-alpha.1", kiln = "0.2.0-dev.33.8";
 var entry = new NetRequiredMod("ashborne","0.6.0-alpha.1",identity);
 var advert = new NetServerAdvert("test",null,kiln,null,[entry],1,false,false);
+Check(ChestMod.GetOffer(advert,"0.5.1-alpha.1",kiln)==null,"manual review build never launches R5 updater");
 ChestMod.Offer Offer(NetServerAdvert ad) => ChestMod.GetOffer(ad,installed,kiln);
 Check(Offer(advert) is {Target:6, CanUpdate:true},"newer server");
 Check(Offer(advert with {Required=[entry with {Version=installed}]})==null,"same release");

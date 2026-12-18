@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>annotations</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <KilnApiRoot Condition="'$(KilnApiRoot)'==''">$(MSBuildProjectDirectory)/../../api</KilnApiRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="StabilityTests.cs" />
+    <Compile Include="../src/*.cs" />
+    <Reference Include="$(KilnApiRoot)/lib/net10.0/Kiln.Api.dll" />
+    <Reference Include="$(KilnApiRoot)/kiln/lib/Kiln.*.dll" />
+  </ItemGroup>
+</Project>
