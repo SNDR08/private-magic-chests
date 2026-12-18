@@ -5,7 +5,7 @@
 <p align="center"><strong>Share a Flame Altar. Keep your own stash.</strong><br>
 Choose who can open each Magic Chest, craft with its materials or add to its stacks in Enshrouded.</p>
 
-<p align="center"><b>R5 · Automatic updates · Development preview</b><br>
+<p align="center"><b>R5 · Smart Setup and automatic updates · Development preview</b><br>
 <a href="updater/README.md">Updater and build guide</a> · <a href="server/install-amp.py">AMP script</a> · <a href="tests/UpdateTests.cs">Update tests</a> · <a href="SHA256SUMS">Preview checksums</a></p>
 
 > [!WARNING]
@@ -17,9 +17,27 @@ Use the R5 preview packages supplied by the maintainer on a **copy** of your ser
 
 | Package | Use |
 | --- | --- |
-| R5 Update | One-time manual upgrade from managed R4. Close the game first. The updater also offers a return to R4. |
-| R5 Setup | First install for Windows x64. Includes Kiln and the update helper. |
+| R5 Smart Update | Optional small download for managed R4 only. Close the game first. The updater also offers a return to R4. |
+| **R5 Smart Setup** | **Recommended for every player.** Detects a clean Steam folder, an existing matching Kiln installation or a previous managed client. |
 | R5 Server | Manual host upgrade. Follow START-HIER.txt and keep a full backup. |
+
+## Smart Setup for Windows
+
+Close Enshrouded, back up your mods and settings, then extract **Private-Magic-Chests-R5-Smart-Setup.zip**. Run the setup inside it and choose **Install & Play** or **Update & Play**. Run **More options → Verify files** after installation if needed.
+
+| Detected installation | What Setup does |
+| --- | --- |
+| Clean folder | Installs the bundled Kiln runtime, mod and update helper. |
+| Existing Kiln 0.2.0-dev.33.8 | Checks the runtime files against the expected hashes. Preserves the existing loader, other mods, plug-ins and settings. Adds the mod, update helper and receipt. A custom kiln.json must have CLR enabled. |
+| Official standalone R4 or R5 mod on matching Kiln | Recognizes the three original mod files and brings them under setup management. Removing the managed mod will remove those files. |
+| Recognized managed installation | Checks existing files and updates only the mod and helper on compatible Kiln. |
+| Conflicting loader, changed binaries or unknown files inside this mod | Stops before installing. Check the message with your mod manager or host. |
+
+The full setup removes Kiln only when it recorded a clean installation, the runtime still matches and it detects no other dependent mods or plug-ins. Older installations without that record keep Kiln. Always use this Smart Setup to remove a shared installation. The original R5 preview installer lacks these safeguards.
+
+Detection does not establish gameplay compatibility with every mod. Test storage and crafting mods together on a copy of the world. The server package and existing automatic update helper are unchanged.
+
+Run `bash tests/smart-install.sh out` after building the preview for 23 extra checks against isolated temporary folders. The tests use the real installation payload and substitute only the game executable hash in a temporary test copy. Windows UI and actual mod combinations still need testing.
 
 ## Update & Restart
 
